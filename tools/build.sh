@@ -62,7 +62,7 @@ java -cp "$DEPS/r8.jar" com.android.tools.r8.D8 --release --min-api 24 --lib "$A
   --output "$BUILD/dex" "$BUILD/app.jar" "$DEPS/kotlinc/lib/kotlin-stdlib.jar" "$DEPS/opencv/classes.jar"
 
 echo "==> 打包资源"
-"$AAPT" package -f -M app/AndroidManifest.xml -I "$AJ" -F "$BUILD/base.apk"
+"$AAPT" package -f -M app/AndroidManifest.xml -A app/src/main/assets -I "$AJ" -F "$BUILD/base.apk"
 
 echo "==> 写入 dex 与 OpenCV 原生库"
 cp "$BUILD/base.apk" "$BUILD/unsigned.apk"

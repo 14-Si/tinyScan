@@ -3,7 +3,7 @@
 Android 原生文档扫描应用：拍摄纸质文档 → 自动找四角 → 透视校正 → 增强 → 导出 JPEG/PDF。
 **不含 OCR、文字识别、可搜索 PDF。**
 
-当前版本 **0.4**：拍照 → 自动四角检测 → 拖动微调 → 透视校正 → 基础增强 → 保存到相册/下载目录（JPEG + A4 PDF）。
+当前版本 **0.6**：拍照 → 自动四角检测 → 拖动微调 → 透视校正 → 基础增强 → 保存到相册/下载目录（JPEG + A4 PDF）。
 后续版本按 `docs/roadmap.md` 推进。
 
 ## 技术栈
@@ -11,6 +11,7 @@ Android 原生文档扫描应用：拍摄纸质文档 → 自动找四角 → �
 - Kotlin（无 AndroidX，纯 framework API）
 - Camera2：预览与拍照
 - OpenCV 4.10（Apache-2.0，Maven Central 的 AAR）：检测、透视、增强
+- 分割模型：u2netp（U-2-Net，Apache-2.0，4.6 MB ONNX，经 OpenCV DNN 本地推理），仅在边缘检测失败时启用
 - PDF 用系统 `android.graphics.pdf.PdfDocument`
 - 构建：仓库自带 `tools/build.sh`，不需要 Gradle / Android Studio
 

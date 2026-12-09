@@ -89,7 +89,7 @@ class EditorActivity : Activity() {
         }
 
         Thread {
-            val det = DocumentDetector.detect(bmp)
+            val det = DocumentDetector.detect(this, bmp)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 editor.quad = det.quad

@@ -1,5 +1,6 @@
 package com.dsh.tinyscan
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PointF
 import org.opencv.android.Utils
@@ -23,20 +24,26 @@ object DocumentDetector {
 
     class Detection(val quad: Quad, val ok: Boolean, val reason: String = "")
 
-    fun detect(bitmap: Bitmap): Detection {
+    fun detect(ctx: Context, bitmap: Bitmap): Detection {
         val work = downscale(bitmap, ScanConfig.detectMaxDim)
         val rgba = Mat()
-        return try {
+        var q: Quad? = null
+        try {
             Utils.bitmapToMat(work, rgba)
-            val q = detectMat(rgba)
-            if (q == null) Detection(Quad.defaultQuad(), false, "未找到四边形")
-            else Detection(q, true)
+            q = detectMat(rgba)
         } catch (e: Throwable) {
-            Detection(Quad.defaultQuad(), false, "${'$'}{e.javaClass.simpleName}: ${'$'}{e.message}")
+            q = null
         } finally {
             rgba.release()
             if (work !== bitmap) work.recycle()
         }
+        if (q != null) return Detection(q, true)
+
+        // 传统边缘法失败时用轻量分割模型兜底
+        val seg = try { SegmentationDetector.detect(ctx, bitmap) } catch (e: Throwable) { null }
+        if (seg != null) return Detection(seg, true, "分割")
+
+        return Detection(Quad.defaultQuad(), false, "未找到四边形")
     }
 
     private fun detectMat(rgba: Mat): Quad? {
