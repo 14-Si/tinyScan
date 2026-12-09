@@ -74,15 +74,12 @@ class CameraEngine(
         if (opening || device != null) return
         opening = true
         try {
-            cameraId = pickBackCamera()
+            cameraId = CameraSizes.pickBackCamera(cameraManager)
             val ch = cameraManager.getCameraCharacteristics(cameraId)
             sensorOrientation = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
             facing = ch.get(CameraCharacteristics.LENS_FACING) ?: CameraCharacteristics.LENS_FACING_BACK
-            val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            val previewSizes = map?.getOutputSizes(SurfaceTexture::class.java) ?: emptyArray()
-            val preview = choosePreviewSize(previewSizes)
-            val jpegSizes = map?.getOutputSizes(ImageFormat.JPEG) ?: emptyArray()
-            jpegSize = jpegSizes.maxByOrNull { it.width.toLong() * it.height } ?: Size(1920, 1080)
+            val preview = CameraSizes.choosePreview(CameraSizes.previewSizes(cameraManager, cameraId))
+            jpegSize = CameraSizes.chooseJpeg(CameraSizes.jpegSizes(cameraManager, cameraId))
 
             st.setDefaultBufferSize(preview.width, preview.height)
             jpegReader = ImageReader.newInstance(jpegSize.width, jpegSize.height, ImageFormat.JPEG, 2).also { r ->
@@ -188,22 +185,7 @@ class CameraEngine(
         }
     }
 
-    private fun pickBackCamera(): String {
-        for (id in cameraManager.cameraIdList) {
-            val ch = cameraManager.getCameraCharacteristics(id)
-            if (ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) return id
-        }
-        return cameraManager.cameraIdList.first()
-    }
 
-    private fun choosePreviewSize(sizes: Array<Size>): Size {
-        if (sizes.isEmpty()) return Size(1280, 720)
-        val target = 4.0 / 3.0
-        val candidates = sizes.filter {
-            it.width <= 1920 && abs(it.width.toDouble() / it.height - target) < 0.1
-        }
-        return candidates.maxByOrNull { it.width } ?: sizes.minByOrNull { abs(it.width - 1280) } ?: sizes[0]
-    }
 
     private fun postError(msg: String) {
         activity.runOnUiThread { onError(msg) }

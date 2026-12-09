@@ -2,7 +2,9 @@ package com.dsh.tinyscan
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -36,14 +38,26 @@ class MainActivity : Activity() {
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 
         texture = TextureView(this)
-        root.addView(texture, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val screenWidth = resources.displayMetrics.widthPixels
+        val preview = runCatching {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val id = CameraSizes.pickBackCamera(cm)
+            CameraSizes.choosePreview(CameraSizes.previewSizes(cm, id))
+        }.getOrNull()
+        val textureLp = if (preview != null) {
+            val ratio = maxOf(preview.width, preview.height).toFloat() / minOf(preview.width, preview.height)
+            FrameLayout.LayoutParams(screenWidth, (screenWidth * ratio).toInt(), Gravity.CENTER)
+        } else {
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        root.addView(texture, textureLp)
 
         status = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 14f
             text = "对准纸张，点下方按钮拍照"
-            setPadding(48, 72, 48, 0)
+            setPadding(48, 32, 48, 32)
+            setBackgroundColor(Color.argb(110, 0, 0, 0))
         }
         root.addView(status, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
