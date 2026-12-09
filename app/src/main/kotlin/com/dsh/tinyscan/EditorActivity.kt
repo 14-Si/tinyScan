@@ -94,13 +94,20 @@ class EditorActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 editor.quad = det.quad
                 editor.invalidate()
-                status.text = if (det.ok) "已自动识别四角，可拖动微调" else "没识别到纸张，请拖动四角"
+                status.text = if (det.ok) "已自动识别四角，可拖动微调"
+                              else "没识别到纸张（${det.reason}），请拖动四角"
             }
         }.start()
     }
 
     private fun process() {
         if (busy) return
+        if (Build.VERSION.SDK_INT <= 28 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_STORAGE)
+            Toast.makeText(this, "请先允许存储权限，再点完成", Toast.LENGTH_LONG).show()
+            return
+        }
         setBusy(true)
         val quad = editor.quad.copy()
         Thread {
@@ -113,18 +120,24 @@ class EditorActivity : Activity() {
                 rectified.recycle()
 
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                val img = PublicStore.saveImage(this, "scan-$stamp.jpg") { out ->
+                var img = PublicStore.saveImage(this, "scan-$stamp.jpg") { out ->
                     Exporter.writeJpeg(enhanced, out)
                 }
-                val pdf = PublicStore.savePdf(this, "scan-$stamp.pdf") { out ->
+                val imgError = PublicStore.lastError
+                var pdf = PublicStore.savePdf(this, "scan-$stamp.pdf") { out ->
                     Exporter.writePdf(enhanced, out)
+                }
+                if (img == null) {
+                    img = PublicStore.saveFallbackImage(this, "scan-$stamp.jpg") { out ->
+                        Exporter.writeJpeg(enhanced, out)
+                    }
                 }
 
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     if (img == null && pdf == null) {
                         setBusy(false)
-                        Toast.makeText(this, "保存失败：请检查存储权限或空间", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "保存失败（SDK ${Build.VERSION.SDK_INT}）：${imgError ?: PublicStore.lastError ?: "未知原因"}", Toast.LENGTH_LONG).show()
                     } else {
                         showResult(enhanced, img, pdf)
                     }

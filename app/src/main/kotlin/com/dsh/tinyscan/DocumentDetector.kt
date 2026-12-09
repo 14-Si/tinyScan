@@ -21,7 +21,7 @@ import kotlin.math.min
  */
 object DocumentDetector {
 
-    class Detection(val quad: Quad, val ok: Boolean)
+    class Detection(val quad: Quad, val ok: Boolean, val reason: String = "")
 
     fun detect(bitmap: Bitmap): Detection {
         val work = downscale(bitmap, ScanConfig.detectMaxDim)
@@ -29,9 +29,10 @@ object DocumentDetector {
         return try {
             Utils.bitmapToMat(work, rgba)
             val q = detectMat(rgba)
-            if (q == null) Detection(Quad.defaultQuad(), false) else Detection(q, true)
+            if (q == null) Detection(Quad.defaultQuad(), false, "未找到四边形")
+            else Detection(q, true)
         } catch (e: Throwable) {
-            Detection(Quad.defaultQuad(), false)
+            Detection(Quad.defaultQuad(), false, "${'$'}{e.javaClass.simpleName}: ${'$'}{e.message}")
         } finally {
             rgba.release()
             if (work !== bitmap) work.recycle()

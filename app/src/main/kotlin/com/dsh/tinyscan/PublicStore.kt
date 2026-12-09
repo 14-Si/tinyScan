@@ -18,11 +18,37 @@ object PublicStore {
 
     class Saved(val uri: Uri, val label: String)
 
-    fun saveImage(ctx: Context, name: String, write: (OutputStream) -> Unit): Saved? =
-        save(ctx, name, "image/jpeg", Environment.DIRECTORY_PICTURES, true, write)
+    @Volatile
+    var lastError: String? = null
+        private set
 
-    fun savePdf(ctx: Context, name: String, write: (OutputStream) -> Unit): Saved? =
-        save(ctx, name, "application/pdf", Environment.DIRECTORY_DOWNLOADS, false, write)
+    fun saveImage(ctx: Context, name: String, write: (OutputStream) -> Unit): Saved? {
+        lastError = null
+        val r = save(ctx, name, "image/jpeg", Environment.DIRECTORY_PICTURES, true, write)
+        if (r == null) lastError = "相册写入失败"
+        return r
+    }
+
+    fun savePdf(ctx: Context, name: String, write: (OutputStream) -> Unit): Saved? {
+        lastError = null
+        val r = save(ctx, name, "application/pdf", Environment.DIRECTORY_DOWNLOADS, false, write)
+        if (r == null) lastError = "下载目录写入失败"
+        return r
+    }
+
+    /** 兜底：应用专属目录，任何系统都不需要权限。 */
+    fun saveFallbackImage(ctx: Context, name: String, write: (OutputStream) -> Unit): Saved? {
+        return try {
+            val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: ctx.filesDir
+            dir.mkdirs()
+            val f = File(dir, name)
+            FileOutputStream(f).use(write)
+            Saved(Uri.fromFile(f), f.absolutePath)
+        } catch (e: Throwable) {
+            lastError = e.message
+            null
+        }
+    }
 
     private fun save(
         ctx: Context, name: String, mime: String, dir: String,
@@ -47,6 +73,7 @@ object PublicStore {
                     resolver.update(uri, values, null, null)
                     Saved(uri, "$dir/$ALBUM/$name")
                 } catch (e: Throwable) {
+                    lastError = "${e.javaClass.simpleName}: ${e.message}"
                     resolver.delete(uri, null, null)
                     null
                 }
@@ -60,6 +87,7 @@ object PublicStore {
                 Saved(Uri.fromFile(file), "$dir/$ALBUM/$name")
             }
         } catch (e: Throwable) {
+            lastError = "${e.javaClass.simpleName}: ${e.message}"
             null
         }
     }
