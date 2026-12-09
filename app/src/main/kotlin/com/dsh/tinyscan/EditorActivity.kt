@@ -1,9 +1,13 @@
 package com.dsh.tinyscan
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -32,12 +36,13 @@ class EditorActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         OpenCv.ensure()
+
         val path = intent.getStringExtra(EXTRA_PATH)
         if (path == null) { finish(); return }
         sourceFile = File(path)
         if (!sourceFile.exists()) { finish(); return }
 
-        val bmp = decodeSampled(sourceFile, 2048)
+        val bmp = ImageLoader.decode(sourceFile, 2048)
         if (bmp == null) { finish(); return }
         display = bmp
 
@@ -78,13 +83,18 @@ class EditorActivity : Activity() {
 
         setContentView(root)
 
+        if (Build.VERSION.SDK_INT <= 28 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_STORAGE)
+        }
+
         Thread {
-            val quad = DocumentDetector.detect(bmp)
+            val det = DocumentDetector.detect(bmp)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                editor.quad = quad
+                editor.quad = det.quad
                 editor.invalidate()
-                status.text = "拖动四角微调，满意后点「完成」"
+                status.text = if (det.ok) "已自动识别四角，可拖动微调" else "没识别到纸张，请拖动四角"
             }
         }.start()
     }
@@ -95,21 +105,29 @@ class EditorActivity : Activity() {
         val quad = editor.quad.copy()
         Thread {
             try {
-                val full = decodeSampled(sourceFile, ScanConfig.maxProcessDim)
+                val full = ImageLoader.decode(sourceFile, ScanConfig.maxProcessDim)
                     ?: throw IllegalStateException("图片读取失败")
                 val rectified = ImageProcessor.warp(full, quad)
                 if (full !== display) full.recycle()
                 val enhanced = ImageProcessor.enhance(rectified)
                 rectified.recycle()
 
-                val dir = File(filesDir, "scans").apply { mkdirs() }
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                val jpg = Exporter.saveJpeg(enhanced, File(dir, "scan-$stamp.jpg"))
-                val pdf = Exporter.savePdf(enhanced, File(dir, "scan-$stamp.pdf"))
+                val img = PublicStore.saveImage(this, "scan-$stamp.jpg") { out ->
+                    Exporter.writeJpeg(enhanced, out)
+                }
+                val pdf = PublicStore.savePdf(this, "scan-$stamp.pdf") { out ->
+                    Exporter.writePdf(enhanced, out)
+                }
 
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    showResult(enhanced, jpg, pdf)
+                    if (img == null && pdf == null) {
+                        setBusy(false)
+                        Toast.makeText(this, "保存失败：请检查存储权限或空间", Toast.LENGTH_LONG).show()
+                    } else {
+                        showResult(enhanced, img, pdf)
+                    }
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
@@ -121,7 +139,7 @@ class EditorActivity : Activity() {
         }.start()
     }
 
-    private fun showResult(bmp: Bitmap, jpg: File, pdf: File) {
+    private fun showResult(bmp: Bitmap, img: PublicStore.Saved?, pdf: PublicStore.Saved?) {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#F7F6F2")) }
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -130,26 +148,54 @@ class EditorActivity : Activity() {
         root.addView(image, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+        val sb = StringBuilder("已保存：\n")
+        if (img != null) sb.append("图片 ${img.label}\n")
+        if (pdf != null) sb.append("PDF ${pdf.label}\n")
+        if (img == null) sb.append("图片保存失败\n")
+        if (pdf == null) sb.append("PDF 保存失败\n")
+
         val info = TextView(this).apply {
             textSize = 13f
-            setTextColor(Color.parseColor("#4A463C"))
-            text = "已保存\n${jpg.name}\n${pdf.name}"
+            setTextColor(Color.parseColor("#2F2B24"))
+            text = sb.toString()
             setPadding(40, 120, 40, 24)
+            setBackgroundColor(Color.argb(235, 255, 255, 255))
         }
         root.addView(info, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setGravity(Gravity.CENTER)
+            setPadding(40, 24, 40, 48)
+        }
         val done = Button(this).apply {
             text = "完成"
             setOnClickListener { finish() }
         }
-        val lp = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        lp.bottomMargin = 72
-        root.addView(done, lp)
+        bar.addView(done, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (img != null) {
+            val open = Button(this).apply {
+                text = "打开图片"
+                setOnClickListener { openUri(img.uri, "image/jpeg") }
+            }
+            bar.addView(open, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(bar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         setContentView(root)
+    }
+
+    private fun openUri(uri: Uri, mime: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        } catch (e: Throwable) {
+            Toast.makeText(this, "没有可以打开它的应用", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun setBusy(v: Boolean) {
@@ -157,16 +203,6 @@ class EditorActivity : Activity() {
         doneBtn.isEnabled = !v
         retakeBtn.isEnabled = !v
         if (v) status.text = "正在校正与增强…"
-    }
-
-    private fun decodeSampled(file: File, maxDim: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeFile(file.absolutePath, opts)
     }
 
     override fun onDestroy() {
@@ -177,5 +213,6 @@ class EditorActivity : Activity() {
 
     companion object {
         const val EXTRA_PATH = "path"
+        private const val REQ_STORAGE = 2001
     }
 }

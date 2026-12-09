@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import kotlin.math.min
 
 object Exporter {
@@ -17,9 +18,12 @@ object Exporter {
         return file
     }
 
+    fun writeJpeg(bitmap: Bitmap, out: OutputStream, quality: Int = ScanConfig.jpegQuality) {
+        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+    }
+
     /** A4 单页 PDF（多页版本在后续里程碑加入）。 */
-    fun savePdf(bitmap: Bitmap, file: File): File {
-        file.parentFile?.mkdirs()
+    fun writePdf(bitmap: Bitmap, out: OutputStream) {
         val doc = PdfDocument()
         try {
             val pageInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create()
@@ -34,11 +38,10 @@ object Exporter {
             canvas.drawBitmap(bitmap, null, RectF(left, top, left + w, top + h),
                 Paint(Paint.FILTER_BITMAP_FLAG))
             doc.finishPage(page)
-            FileOutputStream(file).use { doc.writeTo(it) }
+            doc.writeTo(out)
         } finally {
             doc.close()
         }
-        return file
     }
 
     private const val PAGE_W = 595

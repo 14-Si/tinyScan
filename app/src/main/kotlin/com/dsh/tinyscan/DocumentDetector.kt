@@ -21,21 +21,24 @@ import kotlin.math.min
  */
 object DocumentDetector {
 
-    fun detect(bitmap: Bitmap): Quad {
+    class Detection(val quad: Quad, val ok: Boolean)
+
+    fun detect(bitmap: Bitmap): Detection {
         val work = downscale(bitmap, ScanConfig.detectMaxDim)
         val rgba = Mat()
         return try {
             Utils.bitmapToMat(work, rgba)
-            detectMat(rgba)
+            val q = detectMat(rgba)
+            if (q == null) Detection(Quad.defaultQuad(), false) else Detection(q, true)
         } catch (e: Throwable) {
-            Quad.defaultQuad()
+            Detection(Quad.defaultQuad(), false)
         } finally {
             rgba.release()
             if (work !== bitmap) work.recycle()
         }
     }
 
-    private fun detectMat(rgba: Mat): Quad {
+    private fun detectMat(rgba: Mat): Quad? {
         val gray = Mat()
         Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY)
         Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
@@ -54,7 +57,7 @@ object DocumentDetector {
         val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(k.toDouble(), k.toDouble()))
         Imgproc.morphologyEx(edges, edges, Imgproc.MORPH_CLOSE, kernel, Point(-1.0, -1.0), 2)
 
-        val edgeQuad = bestQuad(edges, rgba.cols(), rgba.rows())
+        val edgeQuad = bestQuad(edges, rgba.cols(), rgba.rows(), Imgproc.RETR_LIST)
 
         // 白纸/浅色背景时边缘可能断开，用亮度分割兜底
         val otsu = Mat()
@@ -62,16 +65,16 @@ object DocumentDetector {
         val bigKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(15.0, 15.0))
         Imgproc.morphologyEx(otsu, otsu, Imgproc.MORPH_CLOSE, bigKernel)
         Imgproc.morphologyEx(otsu, otsu, Imgproc.MORPH_OPEN, bigKernel)
-        val otsuQuad = bestQuad(otsu, rgba.cols(), rgba.rows())
+        val otsuQuad = bestQuad(otsu, rgba.cols(), rgba.rows(), Imgproc.RETR_EXTERNAL)
 
         gray.release(); edges.release(); adaptive.release(); otsu.release(); kernel.release(); bigKernel.release()
 
-        return edgeQuad ?: otsuQuad ?: Quad.defaultQuad()
+        return edgeQuad ?: otsuQuad
     }
 
-    private fun bestQuad(mask: Mat, w: Int, h: Int): Quad? {
+    private fun bestQuad(mask: Mat, w: Int, h: Int, mode: Int): Quad? {
         val contours = ArrayList<MatOfPoint>()
-        Imgproc.findContours(mask, contours, Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+        Imgproc.findContours(mask, contours, Mat(), mode, Imgproc.CHAIN_APPROX_SIMPLE)
         val imgArea = w.toDouble() * h.toDouble()
         var best: Quad? = null
         var bestArea = 0.0
